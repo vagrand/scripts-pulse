@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS process_events;
+DROP TABLE IF EXISTS process_tags;
+DROP TABLE IF EXISTS tags;
+DROP TABLE IF EXISTS processes;
+DROP TABLE IF EXISTS ws_tickets;
+DROP TABLE IF EXISTS api_tokens;
+DROP TABLE IF EXISTS instances;

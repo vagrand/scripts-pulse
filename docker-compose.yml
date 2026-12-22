@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:13.4-alpine
+    environment:
+      POSTGRES_USER: progress
+      POSTGRES_PASSWORD: progress
+      POSTGRES_DB: progress_watcher
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${DB_PUBLISH_PORT:-5432}:5432"
+
+  app:
+    build:
+      context: .
+    environment:
+      APP_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: progress
+      DB_PASSWORD: progress
+      DB_NAME: progress_watcher
+      DB_SSLMODE: disable
+      MAIN_API_KEY: dev-main-key
+      API_TOKEN: dev-api-token
+      WS_TICKET_TTL: "60"
+      LOG_LEVEL: info
+      STALE_IN_PROGRESS_TTL: ${STALE_IN_PROGRESS_TTL:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+    ports:
+      - "${APP_PUBLISH_PORT:-8080}:8080"
+    depends_on:
+      - postgres
+
+volumes:
+  pgdata:

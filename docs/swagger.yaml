@@ -1,0 +1,526 @@
+basePath: /
+definitions:
+  dto.CreateReadToken:
+    properties:
+      name:
+        type: string
+    type: object
+  dto.Ticket:
+    properties:
+      processId:
+        type: string
+    type: object
+  engine.EventPage:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/engine.EventView'
+        type: array
+      pagination:
+        $ref: '#/definitions/engine.Page'
+    type: object
+  engine.EventView:
+    properties:
+      errorMessage:
+        type: string
+      progress:
+        type: number
+      receivedAt:
+        type: string
+      status:
+        type: string
+    type: object
+  engine.Label:
+    properties:
+      name:
+        type: string
+      value:
+        type: string
+    type: object
+  engine.ListResult:
+    properties:
+      pagination:
+        $ref: '#/definitions/engine.Page'
+      processes:
+        items:
+          $ref: '#/definitions/engine.ProcessView'
+        type: array
+    type: object
+  engine.Page:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  engine.ProcessView:
+    properties:
+      actionTitle:
+        type: string
+      children:
+        items:
+          $ref: '#/definitions/engine.ProcessView'
+        type: array
+      counters:
+        $ref: '#/definitions/models.Counters'
+      endTs:
+        type: integer
+      errorMessage:
+        type: string
+      hasSubprocesses:
+        type: boolean
+      labels:
+        items:
+          $ref: '#/definitions/engine.Label'
+        type: array
+      parentProcessId:
+        type: string
+      processId:
+        type: string
+      progress:
+        type: number
+      startTs:
+        type: integer
+      status:
+        type: string
+      title:
+        type: string
+    type: object
+  engine.Upsert:
+    properties:
+      actionTitle:
+        type: string
+      endTs:
+        type: integer
+      errorMessage:
+        type: string
+      eventId:
+        type: string
+      labels:
+        items:
+          $ref: '#/definitions/engine.Label'
+        type: array
+      parentProcessId:
+        type: string
+      processId:
+        type: string
+      progress:
+        type: number
+      startTs:
+        type: integer
+      status:
+        type: string
+      subprocesses:
+        items:
+          $ref: '#/definitions/engine.Upsert'
+        type: array
+      title:
+        type: string
+    type: object
+  models.Counters:
+    properties:
+      done:
+        type: integer
+      error:
+        type: integer
+      in_progress:
+        type: integer
+      pending:
+        type: integer
+      total:
+        type: integer
+    type: object
+info:
+  contact: {}
+  description: Accepts process progress over HTTP and pushes it to authorized websocket
+    clients.
+  title: Progress Watcher API
+  version: "1.0"
+paths:
+  /api/v1/admin/read-tokens:
+    get:
+      description: Token values are never returned.
+      parameters:
+      - description: Admin key
+        in: header
+        name: X-Main-Api-Key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      summary: List read tokens
+      tags:
+      - admin
+    post:
+      consumes:
+      - application/json
+      description: Returns the plaintext token once. Only its hash is stored.
+      parameters:
+      - description: Admin key
+        in: header
+        name: X-Main-Api-Key
+        required: true
+        type: string
+      - description: Token name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateReadToken'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Create a read token
+      tags:
+      - admin
+  /api/v1/admin/read-tokens/{id}:
+    delete:
+      parameters:
+      - description: Admin key
+        in: header
+        name: X-Main-Api-Key
+        required: true
+        type: string
+      - description: Read token id
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Revoke a read token
+      tags:
+      - admin
+  /api/v1/labels:
+    get:
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Name or value substring
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Search labels by name or value
+      tags:
+      - labels
+  /api/v1/processes:
+    get:
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Status
+        in: query
+        name: status
+        type: string
+      - collectionFormat: csv
+        description: Label name, repeated and combined with AND
+        in: query
+        items:
+          type: string
+        name: labelName
+        type: array
+      - collectionFormat: csv
+        description: Label value paired with labelName
+        in: query
+        items:
+          type: string
+        name: labelValue
+        type: array
+      - description: startTs or endTs
+        in: query
+        name: sort
+        type: string
+      - description: asc or desc
+        in: query
+        name: order
+        type: string
+      - description: Title substring
+        in: query
+        name: title
+        type: string
+      - description: External id
+        in: query
+        name: processId
+        type: string
+      - description: Parent external id
+        in: query
+        name: parentProcessId
+        type: string
+      - description: Error substring
+        in: query
+        name: error
+        type: string
+      - description: startTs from
+        in: query
+        name: from
+        type: integer
+      - description: startTs to
+        in: query
+        name: to
+        type: integer
+      - description: Page
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/engine.ListResult'
+      security:
+      - BearerAuth: []
+      summary: List processes
+      tags:
+      - processes
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Bearer ingest token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Process
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/engine.Upsert'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Upsert a process tree
+      tags:
+      - processes
+  /api/v1/processes/{processId}:
+    delete:
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: External id
+        in: path
+        name: processId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete a process and its descendants
+      tags:
+      - processes
+    get:
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: External id
+        in: path
+        name: processId
+        required: true
+        type: string
+      - description: Include descendants
+        in: query
+        name: tree
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/engine.ProcessView'
+      security:
+      - BearerAuth: []
+      summary: Read a process
+      tags:
+      - processes
+  /api/v1/processes/{processId}/events:
+    get:
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: External id
+        in: path
+        name: processId
+        required: true
+        type: string
+      - description: Page
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/engine.EventPage'
+      security:
+      - BearerAuth: []
+      summary: Process history
+      tags:
+      - processes
+  /api/v1/ws-tickets:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Optional process
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/dto.Ticket'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Issue a one-time websocket ticket
+      tags:
+      - websocket
+  /healthz:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Service is running
+      tags:
+      - health
+  /readyz:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Database is reachable
+      tags:
+      - health
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer {token}" to authenticate. Read requests also accept
+      a read token stored in the database.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
