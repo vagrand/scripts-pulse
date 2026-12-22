@@ -74,24 +74,14 @@ func (h *Handler) Ingest(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return middleware.WriteError(c, http.StatusUnprocessableEntity, "validation", "request body is invalid")
 	}
-	eventID := ""
-	if body.EventID != nil {
-		eventID = *body.EventID
-	}
-	if err := engine.Validate(&body); err != nil {
-		slog.Info("process ingest", "result", "error", "processId", body.ProcessID, "eventId", eventID, "duration", time.Since(started).String())
+	if err := h.Queue.Accept(c.Request().Context(), &body); err != nil {
+		if errors.Is(err, ingest.ErrBusy) {
+			return middleware.WriteError(c, http.StatusServiceUnavailable, "busy", "ingest queue is full")
+		}
+		slog.Info("process ingest", "source", "http", "result", "error", "processId", body.ProcessID, "duration", time.Since(started).String())
 		return h.fail(c, err)
 	}
-	if body.ParentProcessID != nil {
-		if _, err := h.Engine.Get(c.Request().Context(), *body.ParentProcessID, false); err != nil {
-			slog.Info("process ingest", "result", "error", "processId", body.ProcessID, "eventId", eventID, "duration", time.Since(started).String())
-			return middleware.WriteError(c, http.StatusUnprocessableEntity, "validation", "parent process was not found")
-		}
-	}
-	if !h.Queue.Submit(body) {
-		return middleware.WriteError(c, http.StatusServiceUnavailable, "busy", "ingest queue is full")
-	}
-	slog.Info("process ingest", "result", "accepted", "processId", body.ProcessID, "eventId", eventID, "duration", time.Since(started).String())
+	slog.Info("process ingest", "source", "http", "result", "accepted", "processId", body.ProcessID, "duration", time.Since(started).String())
 	return c.JSON(http.StatusAccepted, map[string]any{"accepted": true, "processId": body.ProcessID})
 }
 

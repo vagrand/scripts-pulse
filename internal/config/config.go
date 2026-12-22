@@ -4,27 +4,34 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	Port            string
-	MainAPIKey      string
-	APIToken        string
-	DBHost          string
-	DBPort          string
-	DBUser          string
-	DBPassword      string
-	DBName          string
-	DBSSLMode       string
-	TicketTTL       time.Duration
-	EventTTL        time.Duration
-	FinishedTreeTTL time.Duration
-	StaleInProgress time.Duration
-	LogLevel        string
-	CORSOrigin      string
+	Port             string
+	MainAPIKey       string
+	APIToken         string
+	DBHost           string
+	DBPort           string
+	DBUser           string
+	DBPassword       string
+	DBName           string
+	DBSSLMode        string
+	TicketTTL        time.Duration
+	EventTTL         time.Duration
+	FinishedTreeTTL  time.Duration
+	StaleInProgress  time.Duration
+	LogLevel         string
+	CORSOrigin       string
+	RabbitMQURL      string
+	RabbitMQQueue    string
+	RabbitMQPrefetch int
+	KafkaBrokers     []string
+	KafkaTopic       string
+	KafkaGroupID     string
 }
 
 func Load() (Config, error) {
@@ -34,17 +41,21 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Port:       env("APP_PORT", "8080"),
-		MainAPIKey: os.Getenv("MAIN_API_KEY"),
-		APIToken:   os.Getenv("API_TOKEN"),
-		DBHost:     os.Getenv("DB_HOST"),
-		DBPort:     env("DB_PORT", "5432"),
-		DBUser:     os.Getenv("DB_USER"),
-		DBPassword: os.Getenv("DB_PASSWORD"),
-		DBName:     os.Getenv("DB_NAME"),
-		DBSSLMode:  env("DB_SSLMODE", "disable"),
-		LogLevel:   env("LOG_LEVEL", "info"),
-		CORSOrigin: os.Getenv("CORS_ORIGIN"),
+		Port:          env("APP_PORT", "8080"),
+		MainAPIKey:    os.Getenv("MAIN_API_KEY"),
+		APIToken:      os.Getenv("API_TOKEN"),
+		DBHost:        os.Getenv("DB_HOST"),
+		DBPort:        env("DB_PORT", "5432"),
+		DBUser:        os.Getenv("DB_USER"),
+		DBPassword:    os.Getenv("DB_PASSWORD"),
+		DBName:        os.Getenv("DB_NAME"),
+		DBSSLMode:     env("DB_SSLMODE", "disable"),
+		LogLevel:      env("LOG_LEVEL", "info"),
+		CORSOrigin:    os.Getenv("CORS_ORIGIN"),
+		RabbitMQURL:   os.Getenv("RABBITMQ_URL"),
+		RabbitMQQueue: env("RABBITMQ_QUEUE", "progress_watcher"),
+		KafkaTopic:    env("KAFKA_TOPIC", "progress_watcher"),
+		KafkaGroupID:  env("KAFKA_GROUP_ID", "progress-watcher"),
 	}
 	if cfg.MainAPIKey == "" {
 		return Config{}, fmt.Errorf("MAIN_API_KEY is required")
@@ -68,6 +79,19 @@ func Load() (Config, error) {
 	cfg.StaleInProgress, err = optionalSeconds("STALE_IN_PROGRESS_TTL")
 	if err != nil {
 		return Config{}, err
+	}
+	cfg.RabbitMQPrefetch = 100
+	if raw := os.Getenv("RABBITMQ_PREFETCH"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			return Config{}, fmt.Errorf("RABBITMQ_PREFETCH must be a positive number")
+		}
+		cfg.RabbitMQPrefetch = n
+	}
+	for _, broker := range strings.Split(os.Getenv("KAFKA_BROKERS"), ",") {
+		if broker = strings.TrimSpace(broker); broker != "" {
+			cfg.KafkaBrokers = append(cfg.KafkaBrokers, broker)
+		}
 	}
 	if cfg.DBHost == "" || cfg.DBUser == "" || cfg.DBName == "" {
 		return Config{}, fmt.Errorf("DB_HOST, DB_USER and DB_NAME are required")

@@ -1,6 +1,6 @@
 # Scripts Pulse (Progress Watcher)
 
-A single Go process that accepts progress of multi-level processes over HTTP, stores the history in PostgreSQL and serves it through an HTTP API and websockets. There is no message queue and no external websocket broker.
+A single Go process that accepts progress of multi-level processes over HTTP, RabbitMQ or Kafka, stores the history in PostgreSQL and serves it through an HTTP API and websockets. RabbitMQ and Kafka are optional ingest transports; there is no external websocket broker.
 
 Websocket subscribers live in the memory of the process, so run exactly one instance: the database would be shared, but the sockets would not.
 
@@ -12,7 +12,8 @@ infra/db.go                  GORM + pgx connection
 internal/api/                routes, handlers, DTOs, auth middleware
 internal/engine/             ingest, read, tree roll-up, tickets, read tokens, cleanup
 internal/hub/                in-process websocket fan-out
-internal/ingest/             in-memory ingest queue
+internal/ingest/             shared in-memory ingest queue (validation + hand-off)
+internal/transport/          RabbitMQ and Kafka consumers
 internal/db/models/          GORM models (they never create the schema)
 migrations/                  golang-migrate SQL, one up/down pair per prefix
 docs/                        swag output: docs.go, swagger.json, swagger.yaml
@@ -38,7 +39,7 @@ swag init -d ./cmd/app,./internal --output docs
 
 Swagger UI: `http://127.0.0.1:8080/swagger/index.html` (no token needed).
 
-Tests need a PostgreSQL database; they drop and recreate the `public` schema. Defaults: user `test_user`, password `secret`, database `progress_watcher`, host `127.0.0.1`, port `54329`. Override with `DB_*` variables.
+`TestQueueTransports` additionally needs `RABBITMQ_URL` and `KAFKA_BROKERS` pointing at running brokers and is skipped otherwise. Tests need a PostgreSQL database; they drop and recreate the `public` schema. Defaults: user `test_user`, password `secret`, database `progress_watcher`, host `127.0.0.1`, port `54329`. Override with `DB_*` variables.
 
 ```bash
 go test ./...
@@ -65,6 +66,12 @@ docker compose up --build
 | `EVENT_TTL` | Go duration; delete history events older than this. Empty disables it |
 | `FINISHED_TREE_TTL` | Go duration; delete finished trees older than this. Empty disables it |
 | `STALE_IN_PROGRESS_TTL` | Seconds; close `in_progress` processes that received no message for this long. Empty disables it |
+| `RABBITMQ_URL` | AMQP URL, e.g. `amqp://user:pass@host:5672/`. Setting it enables the RabbitMQ consumer |
+| `RABBITMQ_QUEUE` | Queue to consume, default `progress_watcher` (declared durable if missing) |
+| `RABBITMQ_PREFETCH` | Unacknowledged messages in flight, default `100` |
+| `KAFKA_BROKERS` | Comma-separated brokers. Setting it enables the Kafka consumer |
+| `KAFKA_TOPIC` | Topic to consume, default `progress_watcher` |
+| `KAFKA_GROUP_ID` | Consumer group, default `progress-watcher` |
 | `CORS_ORIGIN` | Comma-separated browser origins allowed to read |
 
 A `.env` file next to the process is loaded automatically.
@@ -129,6 +136,15 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/processes \
 - An unknown `parentProcessId` is rejected with `422`.
 - A repeated `eventId` is not written to the history twice and is not broadcast again.
 - A tree has one label set, stored on the root and on every descendant. Labels sent on any node are added to the whole tree; a request cannot remove a label.
+
+### Queue transports
+
+RabbitMQ and Kafka deliver the same JSON body as `POST /api/v1/processes`, with no HTTP authentication (broker access control applies). Each transport starts only when it is configured; both can run at the same time together with HTTP, and all of them feed the same ingest queue and the same validation.
+
+- A message is acknowledged (RabbitMQ) or its offset committed (Kafka) once it is on the in-memory ingest queue, the same guarantee as the `202` response of the HTTP endpoint. If the queue is full, the consumer waits instead of dropping the message.
+- Malformed or invalid messages (bad JSON, failed validation, unknown `parentProcessId`) are logged and dropped, so they are not redelivered forever.
+- Order matters for parent/child trees. With Kafka, use the root `processId` as the message key so one tree stays in one partition. Use a single RabbitMQ consumer queue per service.
+- `eventId` makes redelivery safe: a repeated event is not written twice.
 
 ### Tree roll-up
 

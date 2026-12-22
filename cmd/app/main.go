@@ -27,6 +27,8 @@ import (
 	"progress_watcher/internal/engine"
 	"progress_watcher/internal/hub"
 	"progress_watcher/internal/ingest"
+	"progress_watcher/internal/transport/kafka"
+	"progress_watcher/internal/transport/rabbitmq"
 
 	"github.com/labstack/echo/v4"
 )
@@ -60,6 +62,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go cleanupLoop(ctx, eng, cfg.EventTTL, cfg.FinishedTreeTTL)
+	if cfg.RabbitMQURL != "" {
+		go rabbitmq.Run(ctx, rabbitmq.Config{URL: cfg.RabbitMQURL, Queue: cfg.RabbitMQQueue, Prefetch: cfg.RabbitMQPrefetch}, queue)
+	}
+	if len(cfg.KafkaBrokers) > 0 {
+		go kafka.Run(ctx, kafka.Config{Brokers: cfg.KafkaBrokers, Topic: cfg.KafkaTopic, GroupID: cfg.KafkaGroupID}, queue)
+	}
 	go staleLoop(ctx, eng, sockets, cfg.StaleInProgress)
 
 	go func() {

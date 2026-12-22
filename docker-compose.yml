@@ -26,6 +26,11 @@ services:
       WS_TICKET_TTL: "60"
       LOG_LEVEL: info
       STALE_IN_PROGRESS_TTL: ${STALE_IN_PROGRESS_TTL:-}
+      RABBITMQ_URL: ${RABBITMQ_URL:-}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-progress_watcher}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-}
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-progress_watcher}
+      KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-progress-watcher}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
     ports:
       - "${APP_PUBLISH_PORT:-8080}:8080"
