@@ -1,5 +1,7 @@
 # Scripts Pulse (Progress Watcher)
 
+Website, documentation and live demo: [scriptpulse.net](https://scriptpulse.net)
+
 A single Go process that accepts progress of multi-level processes over HTTP, RabbitMQ or Kafka, stores the history in PostgreSQL and serves it through an HTTP API and websockets. RabbitMQ and Kafka are optional ingest transports; there is no external websocket broker.
 
 Websocket subscribers live in the memory of the process, so run exactly one instance: the database would be shared, but the sockets would not.
@@ -207,3 +209,7 @@ A background job runs every minute. It deletes finished trees whose `ttl` has ex
 ## OpenAPI
 
 Every HTTP endpoint except `/healthz`, `/readyz` and `/ws` is described by `swag` annotations on its handler; the API metadata is in `cmd/app/main.go`. The generated spec lives in `docs/`. The `publish-swagger-docs` CI job regenerates it and publishes `docs/swagger.json` to DocHub on pushes to `develop` and `release/*` (`DOCS_HUB_BASE_URL`, `DOCS_HUB_SERVICE_SLUG`, and the masked `DOCS_HUB_TOKEN` CI variable).
+
+## License
+
+[MIT](LICENSE)
