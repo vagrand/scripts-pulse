@@ -120,9 +120,6 @@ func staleLoop(ctx context.Context, eng *engine.Engine, sockets *hub.Hub, ttl ti
 }
 
 func cleanupLoop(ctx context.Context, eng *engine.Engine, eventTTL, treeTTL time.Duration) {
-	if eventTTL == 0 && treeTTL == 0 {
-		return
-	}
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {

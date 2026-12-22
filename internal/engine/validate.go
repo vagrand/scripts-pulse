@@ -2,7 +2,12 @@ package engine
 
 import "strings"
 
-const maxDepth = 8
+const (
+	maxDepth = 8
+	// MinTTL and MaxTTL bound the per-process history TTL, in seconds.
+	MinTTL int64 = 60
+	MaxTTL int64 = 10 * 365 * 24 * 3600
+)
 
 type Upsert struct {
 	EventID         *string  `json:"eventId"`
@@ -16,7 +21,11 @@ type Upsert struct {
 	StartTs         *int64   `json:"startTs"`
 	EndTs           *int64   `json:"endTs"`
 	Labels          *[]Label `json:"labels"`
-	Subprocesses    []Upsert `json:"subprocesses"`
+	// TTL is how many seconds a finished process stays in the history (at least 60).
+	// Omitted or null keeps the process forever; on an update it leaves the stored value unchanged. A tree has one ttl: the largest value
+	// sent for any of its nodes applies to the whole tree.
+	TTL          *int64   `json:"ttl"`
+	Subprocesses []Upsert `json:"subprocesses"`
 }
 
 type item struct {
@@ -57,6 +66,9 @@ func validateNode(in *Upsert, depth int, seen map[string]struct{}) error {
 	}
 	if in.ErrorMessage != nil && len(*in.ErrorMessage) > 1024 {
 		return invalid("errorMessage is too long")
+	}
+	if in.TTL != nil && (*in.TTL < MinTTL || *in.TTL > MaxTTL) {
+		return invalid("ttl must be between 60 seconds and 10 years, or null")
 	}
 	if in.Progress < 0 {
 		return invalid("progress must be zero or positive")

@@ -730,6 +730,9 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
                 }
             }
         },
@@ -777,6 +780,10 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                },
+                "ttl": {
+                    "description": "TTL is how many seconds a finished process stays in the history (at least 60).\nOmitted or null keeps the process forever; on an update it leaves the stored value unchanged. A tree has one ttl: the largest value\nsent for any of its nodes applies to the whole tree.",
+                    "type": "integer"
                 }
             }
         },

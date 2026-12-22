@@ -704,3 +704,148 @@ func openSQL(dsn string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+func TestProcessTTL(t *testing.T) {
+	expiring := "93000000-0000-0000-0000-000000000001"
+	child := "93000000-0000-0000-0000-000000000002"
+	forever := "93000000-0000-0000-0000-000000000003"
+	nullTTL := "93000000-0000-0000-0000-000000000004"
+	running := "93000000-0000-0000-0000-000000000005"
+
+	for _, ttl := range []any{0, 59, -5, 10*365*24*3600 + 1} {
+		res, body := call(t, http.MethodPost, "/api/v1/processes", master, map[string]any{
+			"processId": expiring, "status": "done", "title": "Bad ttl", "ttl": ttl,
+		})
+		if res != http.StatusUnprocessableEntity {
+			t.Fatalf("ttl %v accepted: %d %s", ttl, res, body)
+		}
+	}
+	for _, body := range []map[string]any{
+		{"processId": expiring, "status": "done", "title": "Expiring", "ttl": 60,
+			"subprocesses": []map[string]any{{"processId": child, "status": "done", "title": "Child"}}},
+		{"processId": forever, "status": "done", "title": "No ttl"},
+		{"processId": nullTTL, "status": "done", "title": "Null ttl", "ttl": nil},
+		{"processId": running, "status": "in_progress", "title": "Still running", "ttl": 60},
+	} {
+		res, raw := call(t, http.MethodPost, "/api/v1/processes", master, body)
+		if res != http.StatusAccepted {
+			t.Fatalf("ingest %d %s", res, raw)
+		}
+	}
+	waitIngest(t)
+
+	if got := getJSON(t, master, "/api/v1/processes/"+expiring)["ttl"]; num(got) != 60 {
+		t.Fatalf("ttl not stored: %v", got)
+	}
+	if got := getJSON(t, master, "/api/v1/processes/"+forever)["ttl"]; got != nil {
+		t.Fatalf("ttl should be null: %v", got)
+	}
+	if eventTotal(t, master, expiring) == 0 {
+		t.Fatal("expected history events before the cleanup")
+	}
+
+	// Right now nothing has expired.
+	now := &engine.Engine{DB: db, Now: time.Now}
+	if _, err := now.ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+expiring, master, nil); res != http.StatusOK {
+		t.Fatalf("removed too early: %d", res)
+	}
+
+	// Two hours later the finished process with a ttl is removed together with its child.
+	later := &engine.Engine{DB: db, Now: func() time.Time { return time.Now().Add(2 * time.Hour) }}
+	if _, err := later.ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{expiring, child} {
+		if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+id, master, nil); res != http.StatusNotFound {
+			t.Fatalf("%s should be gone: %d", id, res)
+		}
+	}
+	var events int64
+	db.Raw(`SELECT COUNT(*) FROM process_events WHERE process_id IN ?`, []string{expiring, child}).Scan(&events)
+	if events != 0 {
+		t.Fatalf("events of expired processes remain: %d", events)
+	}
+	for _, id := range []string{forever, nullTTL, running} {
+		if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+id, master, nil); res != http.StatusOK {
+			t.Fatalf("%s must stay: %d", id, res)
+		}
+	}
+
+	// The child of an expiring tree inherited the tree's ttl.
+	if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+child, master, nil); res != http.StatusNotFound {
+		t.Fatalf("child should be gone: %d", res)
+	}
+}
+
+func TestTreeTTLAndAutoClose(t *testing.T) {
+	root := "94000000-0000-0000-0000-000000000001"
+	kid := "94000000-0000-0000-0000-000000000002"
+	stale := "94000000-0000-0000-0000-000000000003"
+	for _, body := range []map[string]any{
+		{"processId": root, "status": "in_progress", "title": "Tree", "ttl": 60,
+			"subprocesses": []map[string]any{{"processId": kid, "status": "in_progress", "title": "Kid"}}},
+		{"processId": stale, "status": "in_progress", "title": "Will hang", "ttl": 300},
+	} {
+		if res, raw := call(t, http.MethodPost, "/api/v1/processes", master, body); res != http.StatusAccepted {
+			t.Fatalf("ingest %d %s", res, raw)
+		}
+	}
+	waitIngest(t)
+	// A longer ttl on a subprocess spreads to the whole tree; a shorter one changes nothing.
+	for _, ttl := range []int{3600, 120} {
+		res, raw := call(t, http.MethodPost, "/api/v1/processes", master, map[string]any{
+			"processId": kid, "parentProcessId": root, "status": "done", "title": "Kid", "ttl": ttl,
+		})
+		if res != http.StatusAccepted {
+			t.Fatalf("ingest %d %s", res, raw)
+		}
+		waitIngest(t)
+	}
+	for _, id := range []string{root, kid} {
+		if got := num(getJSON(t, master, "/api/v1/processes/"+id)["ttl"]); got != 3600 {
+			t.Fatalf("%s ttl %v, want 3600", id, got)
+		}
+	}
+	at := func(d time.Duration) *engine.Engine {
+		return &engine.Engine{DB: db, Now: func() time.Time { return time.Now().Add(d) }}
+	}
+	if _, err := at(30 * time.Minute).ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+root, master, nil); res != http.StatusOK {
+		t.Fatalf("tree removed before its ttl: %d", res)
+	}
+	if _, err := at(2 * time.Hour).ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{root, kid} {
+		if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+id, master, nil); res != http.StatusNotFound {
+			t.Fatalf("%s should be gone: %d", id, res)
+		}
+	}
+
+	// A hung process is closed automatically; its ttl counts from that moment.
+	// (This closes every other in_progress process too, so keep this test last.)
+	closeAt := 10 * time.Minute
+	if _, err := at(closeAt).CloseStale(context.Background(), 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := getJSON(t, master, "/api/v1/processes/"+stale)["status"]; got != "auto_done" {
+		t.Fatalf("status %v, want auto_done", got)
+	}
+	if _, err := at(closeAt + 4*time.Minute).ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+stale, master, nil); res != http.StatusOK {
+		t.Fatalf("removed before ttl counted from auto-close: %d", res)
+	}
+	if _, err := at(closeAt + 6*time.Minute).ExpireProcesses(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := call(t, http.MethodGet, "/api/v1/processes/"+stale, master, nil); res != http.StatusNotFound {
+		t.Fatalf("auto-closed process should expire: %d", res)
+	}
+}

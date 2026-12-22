@@ -89,6 +89,8 @@ definitions:
         type: string
       title:
         type: string
+      ttl:
+        type: integer
     type: object
   engine.Upsert:
     properties:
@@ -120,6 +122,12 @@ definitions:
         type: array
       title:
         type: string
+      ttl:
+        description: |-
+          TTL is how many seconds a finished process stays in the history (at least 60).
+          Omitted or null keeps the process forever; on an update it leaves the stored value unchanged. A tree has one ttl: the largest value
+          sent for any of its nodes applies to the whole tree.
+        type: integer
     type: object
   models.Counters:
     properties:

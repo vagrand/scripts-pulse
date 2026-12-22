@@ -121,6 +121,7 @@ API errors: `401` missing or invalid secret, `403` the token scope is not allowe
   "errorMessage": null,
   "startTs": 1680243347,
   "endTs": null,
+  "ttl": 86400,
   "labels": [{"name": "team", "value": "backend"}],
   "subprocesses": []
 }
@@ -132,6 +133,7 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/processes \
   -d '{"processId":"10000000-0000-0000-0000-000000000001","status":"in_progress","title":"demo"}'
 ```
 
+- `ttl` is how many seconds a finished process tree stays in the history. It must be at least `60` (and at most 10 years); a smaller value is rejected with `422`. Omitted or `null` means the tree is kept forever. A tree has **one** `ttl`: the largest value sent for any of its nodes applies to the whole tree (root and all subprocesses), so a larger `ttl` arriving on a subprocess spreads to the rest, and a smaller one never shortens it. When an update message has no `ttl`, the stored value is left as it is; there is no way to clear it. The value is returned as `ttl` in process responses.
 - `subprocesses` is the same object, nested recursively, up to 8 levels per request.
 - An unknown `parentProcessId` is rejected with `422`.
 - A repeated `eventId` is not written to the history twice and is not broadcast again.
@@ -191,6 +193,10 @@ The server then sends JSON text frames:
 `snapshot` is sent right after connecting: current roots, or the requested node and its descendants when the ticket is bound to a `processId`. `update` contains the nodes changed by one write, including recalculated ancestors. A subscriber of a specific `processId` receives an update when that node, one of its ancestors or one of its descendants changed.
 
 The server pings every 20 seconds and closes the connection if the client misses two pongs in a row. Each connection has a short outgoing buffer; a client that does not drain it is disconnected and must reload through HTTP and request a new ticket. A slow subscriber never delays the source's `POST`.
+
+## Garbage collection
+
+A background job runs every minute. It deletes finished trees whose `ttl` has expired, together with their subprocesses, history events and labels nobody uses any more. The time is counted from the moment the tree finished (the later of its last update and its `endTs`); for a tree closed automatically by `STALE_IN_PROGRESS_TTL` (status `auto_done`) it is counted from that closing. A tree that is still running is never removed, and a tree without `ttl` is kept forever. `EVENT_TTL` and `FINISHED_TREE_TTL` (see Configuration) are applied by the same job.
 
 ## Operations
 

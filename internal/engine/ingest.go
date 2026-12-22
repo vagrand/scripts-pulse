@@ -117,6 +117,9 @@ func (e *Engine) Ingest(ctx context.Context, in Upsert) (IngestResult, error) {
 		if err := applyLabels(tx, destRoot, labelInputs(items)); err != nil {
 			return err
 		}
+		if err := applyTTL(tx, destRoot); err != nil {
+			return err
+		}
 		if err := rollupTree(tx, destRoot, now); err != nil {
 			return err
 		}
@@ -319,6 +322,7 @@ func upsertItem(tx *gorm.DB, it item, now int64) error {
 			StartTs:      start,
 			EndTs:        it.EndTs,
 			Progress:     progress,
+			TTLSeconds:   it.TTL,
 			UpdatedAt:    time.Unix(now, 0),
 		}
 		return tx.Create(&row).Error
@@ -344,8 +348,33 @@ func upsertItem(tx *gorm.DB, it item, now int64) error {
 	existing.ErrorMessage = it.ErrorMessage
 	existing.EndTs = it.EndTs
 	existing.Progress = progress
+	if it.TTL != nil {
+		existing.TTLSeconds = it.TTL
+	}
 	existing.UpdatedAt = time.Unix(now, 0)
 	return tx.Save(existing).Error
+}
+
+// applyTTL gives the whole tree one ttl: the largest one any of its nodes carries.
+// A larger ttl that arrives on a subprocess therefore spreads to the root and to
+// every other node; a smaller one never shortens what the tree already has.
+func applyTTL(tx *gorm.DB, root uint) error {
+	nodes, err := loadTree(tx, root)
+	if err != nil {
+		return err
+	}
+	var longest *int64
+	for _, node := range nodes {
+		if node.TTLSeconds != nil && (longest == nil || *node.TTLSeconds > *longest) {
+			longest = node.TTLSeconds
+		}
+	}
+	if longest == nil {
+		return nil
+	}
+	return tx.Model(&models.Process{}).
+		Where("id IN ? AND (ttl_seconds IS NULL OR ttl_seconds <> ?)", idsOf(nodes), *longest).
+		Update("ttl_seconds", *longest).Error
 }
 
 func applyLabels(tx *gorm.DB, root uint, extra []Label) error {

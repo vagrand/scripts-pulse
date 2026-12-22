@@ -72,6 +72,7 @@ type Process struct {
 	EndTs        *int64
 	Progress     float64
 	Counters     Counters
+	TTLSeconds   *int64
 	UpdatedAt    time.Time
 }
 

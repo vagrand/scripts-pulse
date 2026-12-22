@@ -48,6 +48,7 @@ type ProcessView struct {
 	ErrorMessage    *string         `json:"errorMessage"`
 	Labels          []Label         `json:"labels"`
 	Counters        models.Counters `json:"counters"`
+	TTL             *int64          `json:"ttl"`
 	HasSubprocesses bool            `json:"hasSubprocesses"`
 	Children        []ProcessView   `json:"children,omitempty"`
 }
@@ -399,6 +400,7 @@ func oneView(tx *gorm.DB, row models.Process, labels []Label, withTree bool, dep
 		ErrorMessage:    row.ErrorMessage,
 		Labels:          labels,
 		Counters:        row.Counters,
+		TTL:             row.TTLSeconds,
 		HasSubprocesses: childrenCount > 0,
 	}
 	if withTree && depth > 0 && childrenCount > 0 {
